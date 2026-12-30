@@ -4,7 +4,7 @@
  */
 
 const DB_NAME = 'PersonalStudyOS_DB';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 export const STORES = [
   'topics',
@@ -14,6 +14,8 @@ export const STORES = [
   'settings',
   'syncVault',
   'mockTests',
+  'lifeTasks',
+  'lifeLogs',
 ] as const;
 
 export type StoreName = (typeof STORES)[number];

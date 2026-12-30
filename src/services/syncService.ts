@@ -11,6 +11,8 @@ import type {
   Problem,
   StudySession,
   MockTest,
+  LifeTask,
+  LifeLogEntry,
 } from '../types';
 import { StorageService } from './storage';
 import { dbSetSingleton } from './db';
@@ -338,6 +340,8 @@ export function mergeSyncPayloadData(
       deletedSet
     ),
     mockTests: mergeEntitiesByTimestamp<MockTest>(local.mockTests || [], remote.mockTests || [], deletedSet),
+    lifeTasks: mergeEntitiesByTimestamp<LifeTask>(local.lifeTasks || [], remote.lifeTasks || [], deletedSet),
+    lifeLogs: mergeEntitiesByTimestamp<LifeLogEntry>(local.lifeLogs || [], remote.lifeLogs || [], deletedSet),
     dailyTargets: remote.dailyTargets || local.dailyTargets,
     deletedIds: combinedDeleted,
     version: Math.max(local.version || 1, remote.version || 1),
@@ -352,6 +356,8 @@ export function captureCurrentSyncPayload(): SyncPayloadData {
     studySessions: StorageService.getStudySessions(),
     dailyTargets: StorageService.getDailyTargets(),
     mockTests: StorageService.getMockTests(),
+    lifeTasks: StorageService.getLifeTasks(),
+    lifeLogs: StorageService.getLifeLogs(),
     deletedIds: StorageService.getDeletedIds(),
     version: 4,
     exportedAt: new Date().toISOString(),
@@ -381,6 +387,12 @@ export function applyMergedSyncPayload(merged: SyncPayloadData): void {
   }
   if (merged.mockTests) {
     StorageService.saveMockTests(merged.mockTests.filter((m) => !deletedSet.has(m.id)));
+  }
+  if (merged.lifeTasks) {
+    StorageService.saveLifeTasks(merged.lifeTasks.filter((t) => !deletedSet.has(t.id)));
+  }
+  if (merged.lifeLogs) {
+    StorageService.saveLifeLogs(merged.lifeLogs.filter((l) => !deletedSet.has(l.id)));
   }
 }
 
@@ -454,7 +466,8 @@ export async function syncWithCloud(overrideVaultId?: string): Promise<{
     (localPayload.topics || []).length > 0 ||
     (localPayload.problems || []).length > 0 ||
     (localPayload.studySessions || []).length > 0 ||
-    (localPayload.mockTests || []).length > 0;
+    (localPayload.mockTests || []).length > 0 ||
+    (localPayload.lifeLogs || []).length > 0;
 
   // A device is ONLY fresh if it has never been initialized, has no tombstones, and has no entities.
   const isLocalFreshClient = !isClientAlreadyInitialized && !hasLocalDeletedTombstones && !hasAnyLocalEntities;
@@ -511,7 +524,7 @@ export async function syncWithCloud(overrideVaultId?: string): Promise<{
   try {
     const { url, payload: remotePayload } = await fetchOrHealCloudVault();
 
-    if (remotePayload && (remotePayload.topics || remotePayload.problems || remotePayload.studySessions || (remotePayload.deletedIds && remotePayload.deletedIds.length > 0))) {
+    if (remotePayload && (remotePayload.topics || remotePayload.problems || remotePayload.studySessions || remotePayload.lifeTasks || remotePayload.lifeLogs || (remotePayload.deletedIds && remotePayload.deletedIds.length > 0))) {
       if (isLocalFreshClient) {
         applyMergedSyncPayload(remotePayload);
         config.lastSuccessfulSyncAt = new Date().toISOString();

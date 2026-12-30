@@ -237,6 +237,8 @@ function serverMergePayloads(existing: any, incoming: any): any {
     problems: mergeProblemsWithHistory(incoming.problems || [], existing.problems || [], deletedSet),
     studySessions: mergeEntitiesByTimestamp(incoming.studySessions || [], existing.studySessions || [], deletedSet),
     mockTests: mergeEntitiesByTimestamp(incoming.mockTests || [], existing.mockTests || [], deletedSet),
+    lifeTasks: mergeEntitiesByTimestamp(incoming.lifeTasks || [], existing.lifeTasks || [], deletedSet),
+    lifeLogs: mergeEntitiesByTimestamp(incoming.lifeLogs || [], existing.lifeLogs || [], deletedSet),
     dailyTargets: incoming.dailyTargets || existing.dailyTargets,
     deletedIds: deletedList,
     version: Math.max(existing.version || 1, incoming.version || 1),

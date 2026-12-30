@@ -5,6 +5,8 @@ import type {
   TodayProgressMetrics,
   HeatmapDayData,
   HeatmapIntensity,
+  LifeTask,
+  LifeLogEntry,
 } from '../types';
 import { normalizeDate, addDays } from './spacedRepetition';
 
@@ -96,7 +98,9 @@ export function computeConsistencyHeatmap(
   studySessions: StudySession[],
   targets: DailyTargetsConfig = DEFAULT_DAILY_TARGETS,
   weeksCount: number = 52,
-  baseDate: Date = new Date()
+  baseDate: Date = new Date(),
+  lifeTasks: LifeTask[] = [],
+  lifeLogs: LifeLogEntry[] = []
 ): HeatmapDayData[] {
   const todayStr = normalizeDate(baseDate);
   const totalDays = weeksCount * 7;
@@ -137,6 +141,19 @@ export function computeConsistencyHeatmap(
     studySecondsByDate.set(d, (studySecondsByDate.get(d) || 0) + sec);
   });
 
+  // Pre-index active life tasks & logs by date
+  const activeLifeTasks = lifeTasks.filter((t) => !t.isArchived);
+  const lifeTaskMap = new Map<string, LifeTask>();
+  activeLifeTasks.forEach((t) => lifeTaskMap.set(t.id, t));
+
+  const lifeLogsByDate = new Map<string, LifeLogEntry[]>();
+  lifeLogs.forEach((log) => {
+    if (!lifeTaskMap.has(log.taskId)) return;
+    const list = lifeLogsByDate.get(log.dateStr);
+    if (list) list.push(log);
+    else lifeLogsByDate.set(log.dateStr, [log]);
+  });
+
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const days: HeatmapDayData[] = [];
 
@@ -158,12 +175,45 @@ export function computeConsistencyHeatmap(
     const revPct = Math.min(100, (revisionsDone / revisionsTarget) * 100);
     const stdPct = Math.min(100, (studySeconds / studySecondsTarget) * 100);
 
-    const isFullyCompleted =
+    const studyFullyCompleted =
       problemsSolved >= problemsTarget &&
       revisionsDone >= revisionsTarget &&
       studySeconds >= studySecondsTarget;
 
-    const progressPercentage = Math.min(100, Math.round((probPct + revPct + stdPct) / 3));
+    const studyProgressPct = Math.min(100, Math.round((probPct + revPct + stdPct) / 3));
+
+    // Optional Life Tracker contribution for that day
+    let lifeCompletedCount = 0;
+    let lifeProgressPercentage = 0;
+    const hasLifeTasks = activeLifeTasks.length > 0;
+    if (hasLifeTasks) {
+      const dayLogs = lifeLogsByDate.get(dateStr) || [];
+      let sumPct = 0;
+      dayLogs.forEach((log) => {
+        const task = lifeTaskMap.get(log.taskId);
+        if (!task || log.value <= 0) return;
+        if (task.type === 'boolean') {
+          if (log.value >= 1 || log.completed) {
+            sumPct += 100;
+            lifeCompletedCount++;
+          }
+        } else if (task.type === 'percentage') {
+          sumPct += Math.min(100, Math.max(0, log.value));
+          if (log.value >= 100) lifeCompletedCount++;
+        } else {
+          const targetVal = Math.max(0.0001, task.targetValue || 1);
+          sumPct += Math.min(100, Math.max(0, (log.value / targetVal) * 100));
+          if (log.value >= targetVal) lifeCompletedCount++;
+        }
+      });
+      lifeProgressPercentage = Math.round(sumPct / activeLifeTasks.length);
+    }
+
+    const isFullyCompleted = studyFullyCompleted;
+    const progressPercentage =
+      studyProgressPct > 0 || !hasLifeTasks
+        ? studyProgressPct
+        : lifeProgressPercentage;
 
     // Calculate intensity:
     // 0 = 0%
@@ -196,6 +246,13 @@ export function computeConsistencyHeatmap(
       intensity,
       isFullyCompleted,
       isToday: dateStr === todayStr,
+      ...(hasLifeTasks
+        ? {
+            lifeCompletedCount,
+            lifeTotalCount: activeLifeTasks.length,
+            lifeProgressPercentage,
+          }
+        : {}),
     });
   }
 

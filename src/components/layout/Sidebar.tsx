@@ -6,6 +6,7 @@ import {
   Calendar as CalendarIcon,
   Clock,
   GraduationCap,
+  HeartPulse,
   ChevronLeft,
   ChevronRight,
   Sparkles,
@@ -69,6 +70,11 @@ export const Sidebar: React.FC = () => {
       label: 'Mock Tests',
       icon: <GraduationCap size={18} />,
       isActiveIndicator: Boolean(activeMockTest),
+    },
+    {
+      id: 'life-tracker',
+      label: 'Life Tracker',
+      icon: <HeartPulse size={18} />,
     },
   ];
 

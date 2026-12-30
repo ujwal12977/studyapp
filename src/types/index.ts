@@ -2,7 +2,7 @@
 // PERSONAL CODING & REVISION SYSTEM TYPES
 // ==========================================================================
 
-export type RoutePath = 'dashboard' | 'topics' | 'revision' | 'calendar' | 'sessions' | 'mock-tests';
+export type RoutePath = 'dashboard' | 'topics' | 'revision' | 'calendar' | 'sessions' | 'mock-tests' | 'life-tracker';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -135,6 +135,9 @@ export interface HeatmapDayData {
   intensity: HeatmapIntensity;
   isFullyCompleted: boolean;
   isToday: boolean;
+  lifeCompletedCount?: number;
+  lifeTotalCount?: number;
+  lifeProgressPercentage?: number;
 }
 
 export interface TodayProgressMetrics {
@@ -248,9 +251,109 @@ export interface SyncPayloadData {
   studySessions?: StudySession[];
   dailyTargets?: DailyTargetsConfig;
   mockTests?: MockTest[];
+  lifeTasks?: LifeTask[];
+  lifeLogs?: LifeLogEntry[];
   deletedIds?: string[];
   version: number;
   exportedAt: string;
+}
+
+// ==========================================================================
+// LIFE TRACKER & CUSTOM HABITS DATA MODELS
+// ==========================================================================
+
+export type LifeTaskType = 'boolean' | 'quantity' | 'percentage';
+
+export type LifeTaskCategory = 'fitness' | 'nutrition' | 'self-care' | 'productivity' | 'custom';
+
+export type LifeTaskIcon =
+  | 'dumbbell'
+  | 'droplets'
+  | 'sparkles'
+  | 'beef'
+  | 'book'
+  | 'brain'
+  | 'footprints'
+  | 'moon'
+  | 'heart'
+  | 'sun'
+  | 'flame'
+  | 'target'
+  | 'check'
+  | 'utensils'
+  | 'code'
+  | 'music';
+
+export interface LifeTask {
+  id: string;
+  name: string;
+  type: LifeTaskType;
+  category: LifeTaskCategory;
+  icon: LifeTaskIcon;
+  color: string;
+  targetValue?: number; // Required for 'quantity' (e.g. 3.5 L water, 140 g protein)
+  unit?: string; // e.g. 'L', 'ml', 'g', 'pages', 'steps', 'hrs'
+  step?: number; // Quick-add increment for 'quantity'
+  isBuiltIn?: boolean;
+  isArchived?: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LifeLogEntry {
+  id: string; // Deterministic `${taskId}_${dateStr}` for conflict-safe sync
+  taskId: string;
+  dateStr: string; // YYYY-MM-DD
+  value: number; // boolean: 0|1, quantity: amount, percentage: 0..100
+  completed: boolean;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LifeTaskStatus {
+  task: LifeTask;
+  entry?: LifeLogEntry;
+  value: number;
+  percentage: number; // 0..100
+  completed: boolean;
+}
+
+export interface DailyLifeSummary {
+  dateStr: string;
+  totalTasks: number;
+  completedTasks: number;
+  overallPercentage: number;
+  taskStatuses: LifeTaskStatus[];
+  allCompleted: boolean;
+}
+
+export interface LifeStreakStats {
+  currentStreak: number;
+  longestStreak: number;
+  totalCompletedDays: number;
+}
+
+export interface ProgressChartPoint {
+  label: string;
+  subLabel?: string;
+  lifePercentage: number;
+  studyPercentage: number;
+  combinedPercentage: number;
+  activeDays: number;
+  perfectDays: number;
+  totalDays: number;
+  details?: string;
+}
+
+export interface HabitBreakdownStat {
+  task: LifeTask;
+  completionRate: number; // 0..100
+  completedDays: number;
+  totalDays: number;
+  averageValue: number;
+  currentStreak: number;
 }
 
 export interface SyncEnvelope {

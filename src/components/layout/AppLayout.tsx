@@ -10,6 +10,7 @@ import { RevisionPage } from '../../pages/RevisionPage';
 import { CalendarPage } from '../../pages/CalendarPage';
 import { SessionsPage } from '../../pages/SessionsPage';
 import { MockTestsPage } from '../../pages/MockTestsPage';
+import { LifeTrackerPage } from '../../pages/LifeTrackerPage';
 
 export const AppLayout: React.FC = () => {
   const { currentPath } = useAppStore();
@@ -28,6 +29,8 @@ export const AppLayout: React.FC = () => {
         return { title: 'Study Sessions', component: <SessionsPage /> };
       case 'mock-tests':
         return { title: 'Weekly Mock Tests', component: <MockTestsPage /> };
+      case 'life-tracker':
+        return { title: 'Life Tracker', component: <LifeTrackerPage /> };
       default:
         return { title: 'Dashboard', component: <DashboardPage /> };
     }

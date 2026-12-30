@@ -9,16 +9,22 @@ import {
   ArrowRight,
   Plus,
   Play,
+  HeartPulse,
+  Check,
 } from 'lucide-react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
+import { SmartProgressCharts } from '../components/dashboard/SmartProgressCharts';
+import { LifeTaskIconView } from '../components/life/LifeTaskIconView';
 import { useAppStore } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
+import { useReward } from '../context/RewardContext';
 import { getLiveSessionTimes } from '../services/sessionService';
-import type { HeatmapDayData } from '../types';
+import { getDailyLifeSummary, formatLifeValue, formatNumberClean } from '../services/lifeTrackerService';
+import type { HeatmapDayData, LifeTask } from '../types';
 
 export const DashboardPage: React.FC = () => {
   const {
@@ -29,10 +35,14 @@ export const DashboardPage: React.FC = () => {
     heatmapData,
     studySessions,
     activeSession,
+    lifeTasks,
+    lifeLogs,
+    setLifeLogValue,
     navigateTo,
   } = useAppStore();
 
   const { showToast } = useToast();
+  const { triggerReward } = useReward();
 
   // Settings Modal State
   const [isTargetsModalOpen, setIsTargetsModalOpen] = useState(false);
@@ -180,6 +190,64 @@ export const DashboardPage: React.FC = () => {
   const todaySessions = useMemo(() => {
     return studySessions.filter((s) => s.dateStr === todayStr);
   }, [studySessions, todayStr]);
+
+  const todayLifeSummary = useMemo(
+    () => getDailyLifeSummary(lifeTasks, lifeLogs, todayStr),
+    [lifeTasks, lifeLogs, todayStr]
+  );
+
+  const handleQuickLifeAction = (
+    task: LifeTask,
+    currentVal: number,
+    wasDone: boolean,
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+
+    let nextVal = currentVal;
+    let nowDone = wasDone;
+
+    if (task.type === 'boolean') {
+      nextVal = wasDone ? 0 : 1;
+      nowDone = !wasDone;
+    } else if (task.type === 'percentage') {
+      nextVal = wasDone ? 0 : Math.min(100, currentVal + 25);
+      nowDone = nextVal >= 100;
+    } else {
+      const target = task.targetValue || 1;
+      const step = task.step || 1;
+      nextVal = wasDone ? currentVal : Number((currentVal + step).toFixed(2));
+      if (wasDone) return;
+      nowDone = nextVal >= target;
+    }
+
+    setLifeLogValue(task.id, todayStr, nextVal);
+
+    if (!wasDone && nowDone) {
+      const allDoneNow =
+        todayLifeSummary.totalTasks > 0 &&
+        todayLifeSummary.completedTasks + 1 >= todayLifeSummary.totalTasks;
+      triggerReward(
+        allDoneNow
+          ? {
+              title: 'PERFECT DAY ACHIEVED! 🏆',
+              subtitle: `All ${todayLifeSummary.totalTasks} life goals completed today!`,
+              color: '#22c55e',
+              intensity: 'major',
+            }
+          : {
+              title: `${task.name} complete!`,
+              subtitle: `${todayLifeSummary.completedTasks + 1} / ${todayLifeSummary.totalTasks} life goals done today`,
+              color: task.color,
+              intensity: 'normal',
+              x,
+              y,
+            }
+      );
+    }
+  };
 
   const todayTotalFocusSeconds = useMemo(() => {
     return todaySessions.reduce((sum, s) => {
@@ -721,7 +789,14 @@ export const DashboardPage: React.FC = () => {
           {hoveredDay ? (
             <div>
               <strong>{hoveredDay.displayDate}</strong>: {hoveredDay.problemsSolved} problems solved,{' '}
-              {hoveredDay.revisionsDone} revisions, {formatStudyDuration(hoveredDay.studySeconds)} focus study time.{' '}
+              {hoveredDay.revisionsDone} revisions, {formatStudyDuration(hoveredDay.studySeconds)} focus study time
+              {hoveredDay.lifeTotalCount ? (
+                <>
+                  , Life Tracker: <strong>{hoveredDay.lifeCompletedCount}/{hoveredDay.lifeTotalCount}</strong> (
+                  {hoveredDay.lifeProgressPercentage}%)
+                </>
+              ) : null}
+              .{' '}
               {hoveredDay.isFullyCompleted ? (
                 <span style={{ color: 'var(--color-success)', fontWeight: 700 }}>✓ Completed Daily Targets</span>
               ) : (
@@ -735,6 +810,100 @@ export const DashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* ─────────────────────────────────────────────────────────── */}
+      {/* 2. SMART GRAPHICAL PROGRESS (This Month / Monthly / Yearly) */}
+      {/* ─────────────────────────────────────────────────────────── */}
+      <SmartProgressCharts />
+
+      {/* ─────────────────────────────────────────────────────────── */}
+      {/* 3. QUICK LIFE TRACKER STRIP (Today's Habits & Reward Pops) */}
+      {/* ─────────────────────────────────────────────────────────── */}
+      {todayLifeSummary.totalTasks > 0 && (
+        <div className="dashboard-life-strip">
+          <div className="dashboard-life-strip-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                  color: '#10b981',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <HeartPulse size={17} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '15.5px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                  Today's Life Tracker
+                </h3>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  {todayLifeSummary.completedTasks} / {todayLifeSummary.totalTasks} completed ({todayLifeSummary.overallPercentage}%)
+                </span>
+              </div>
+            </div>
+
+            <Button
+              variant="secondary"
+              size="sm"
+              iconRight={<ArrowRight size={13} />}
+              onClick={() => navigateTo('life-tracker')}
+            >
+              Open Full Tracker
+            </Button>
+          </div>
+
+          <div className="dashboard-life-quick-grid">
+            {todayLifeSummary.taskStatuses.map(({ task, value, percentage, completed }) => {
+              const step = task.step || 1;
+              const unit = task.unit ? ` ${task.unit}` : '';
+              return (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={(e) => handleQuickLifeAction(task, value, completed, e)}
+                  className={`dashboard-life-quick-tile ${completed ? 'completed' : ''}`}
+                  style={{ '--task-color': task.color } as React.CSSProperties}
+                >
+                  <div className="dashboard-life-quick-top">
+                    <span
+                      className="dashboard-life-quick-icon"
+                      style={{ backgroundColor: `${task.color}20`, color: task.color }}
+                    >
+                      <LifeTaskIconView icon={task.icon} size={15} />
+                    </span>
+                    <span className="dashboard-life-quick-check">
+                      {completed ? (
+                        <Check size={14} strokeWidth={3} />
+                      ) : task.type === 'quantity' ? (
+                        `+${formatNumberClean(step)}${unit}`
+                      ) : task.type === 'percentage' ? (
+                        '+25%'
+                      ) : (
+                        'Tap'
+                      )}
+                    </span>
+                  </div>
+                  <div className="dashboard-life-quick-name">{task.name}</div>
+                  <div className="dashboard-life-quick-val">{formatLifeValue(task, value)}</div>
+                  <div className="dashboard-life-quick-bar">
+                    <div
+                      style={{
+                        width: `${percentage}%`,
+                        backgroundColor: completed ? '#22c55e' : task.color,
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* ─────────────────────────────────────────────────────────── */}
       {/* TODAY'S SESSIONS (Clean preview on Dashboard) */}

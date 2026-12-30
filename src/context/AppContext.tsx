@@ -15,8 +15,11 @@ import type {
   SyncStatus,
   MockTest,
   MockQuestionSelfAssessment,
+  LifeTask,
+  LifeLogEntry,
 } from '../types';
 import { StorageService } from '../services/storage';
+import { makeLifeLogId, isTaskCompleted } from '../services/lifeTrackerService';
 import {
   scheduleInitialLearning,
   calculateNextReview,
@@ -124,6 +127,14 @@ interface AppContextValue {
   finishMockTestAction: (testId: string) => void;
   deleteMockTestAction: (testId: string) => void;
 
+  // Life Tracker System
+  lifeTasks: LifeTask[];
+  lifeLogs: LifeLogEntry[];
+  addLifeTask: (input: Omit<LifeTask, 'id' | 'order' | 'createdAt' | 'updatedAt'>) => LifeTask;
+  updateLifeTask: (id: string, updates: Partial<LifeTask>) => void;
+  deleteLifeTask: (id: string) => void;
+  setLifeLogValue: (taskId: string, dateStr: string, value: number, note?: string) => void;
+
   // Sync
   syncConfig: DeviceSyncConfig;
   syncStatus: SyncStatus;
@@ -140,7 +151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentPath, setCurrentPath] = useState<RoutePath>(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const hash = window.location.hash.replace('#', '') as RoutePath;
-      if (['dashboard', 'topics', 'revision', 'calendar', 'sessions', 'mock-tests'].includes(hash)) {
+      if (['dashboard', 'topics', 'revision', 'calendar', 'sessions', 'mock-tests', 'life-tracker'].includes(hash)) {
         return hash;
       }
     }
@@ -212,6 +223,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dailyTargets, setDailyTargets] = useState<DailyTargetsConfig>(() => StorageService.getDailyTargets());
   const [studySessions, setStudySessions] = useState<StudySession[]>(() => StorageService.getStudySessions());
   const [mockTests, setMockTests] = useState<MockTest[]>(() => StorageService.getMockTests());
+  const [lifeTasks, setLifeTasks] = useState<LifeTask[]>(() => StorageService.getLifeTasks());
+  const [lifeLogs, setLifeLogs] = useState<LifeLogEntry[]>(() => StorageService.getLifeLogs());
 
   // 4. Multi-Device Sync Engine
   const [syncConfig, setSyncConfig] = useState<DeviceSyncConfig>(() => getDeviceSyncConfig());
@@ -241,6 +254,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (res.mergedData.studySessions) setStudySessions(res.mergedData.studySessions.filter((s) => !deletedSet.has(s.id)));
           if (res.mergedData.dailyTargets) setDailyTargets(res.mergedData.dailyTargets);
           if (res.mergedData.mockTests) setMockTests(res.mergedData.mockTests.filter((m) => !deletedSet.has(m.id)));
+          if (res.mergedData.lifeTasks) setLifeTasks(res.mergedData.lifeTasks.filter((t) => !deletedSet.has(t.id)));
+          if (res.mergedData.lifeLogs) setLifeLogs(res.mergedData.lifeLogs.filter((l) => !deletedSet.has(l.id)));
         }
       } else {
         setSyncStatus(navigator.onLine ? 'ERROR' : 'OFFLINE');
@@ -298,6 +313,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.mergedData.studySessions) setStudySessions(res.mergedData.studySessions.filter((s) => !deletedSet.has(s.id)));
         if (res.mergedData.dailyTargets) setDailyTargets(res.mergedData.dailyTargets);
         if (res.mergedData.mockTests) setMockTests(res.mergedData.mockTests.filter((m) => !deletedSet.has(m.id)));
+        if (res.mergedData.lifeTasks) setLifeTasks(res.mergedData.lifeTasks.filter((t) => !deletedSet.has(t.id)));
+        if (res.mergedData.lifeLogs) setLifeLogs(res.mergedData.lifeLogs.filter((l) => !deletedSet.has(l.id)));
       }
       setSyncStatus('SUCCESS');
       return true;
@@ -318,6 +335,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (payload.studySessions) setStudySessions(payload.studySessions.filter((s) => !deletedSet.has(s.id)));
       if (payload.dailyTargets) setDailyTargets(payload.dailyTargets);
       if (payload.mockTests) setMockTests(payload.mockTests.filter((m) => !deletedSet.has(m.id)));
+      if (payload.lifeTasks) setLifeTasks(payload.lifeTasks.filter((t) => !deletedSet.has(t.id)));
+      if (payload.lifeLogs) setLifeLogs(payload.lifeLogs.filter((l) => !deletedSet.has(l.id)));
       setSyncStatus('SUCCESS');
       setTimeout(() => {
         setSyncStatus((c) => (c === 'SUCCESS' ? 'IDLE' : c));
@@ -335,6 +354,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (payload.studySessions) setStudySessions(payload.studySessions.filter((s) => !deletedSet.has(s.id)));
       if (payload.dailyTargets) setDailyTargets(payload.dailyTargets);
       if (payload.mockTests) setMockTests(payload.mockTests.filter((m) => !deletedSet.has(m.id)));
+      if (payload.lifeTasks) setLifeTasks(payload.lifeTasks.filter((t) => !deletedSet.has(t.id)));
+      if (payload.lifeLogs) setLifeLogs(payload.lifeLogs.filter((l) => !deletedSet.has(l.id)));
     });
     return unsubscribe;
   }, []);
@@ -347,6 +368,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDailyTargets(hydrated.dailyTargets);
       setStudySessions(hydrated.studySessions);
       setMockTests(hydrated.mockTests);
+      setLifeTasks(hydrated.lifeTasks);
+      setLifeLogs(hydrated.lifeLogs);
       setSettings(hydrated.settings);
       applyThemeToDOM(hydrated.settings.theme);
 
@@ -575,6 +598,103 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     scheduleAutoSync();
   }, [scheduleAutoSync]);
 
+  // Life Tracker CRUD
+  const addLifeTask = useCallback(
+    (input: Omit<LifeTask, 'id' | 'order' | 'createdAt' | 'updatedAt'>): LifeTask => {
+      const nowIso = new Date().toISOString();
+      const newTask: LifeTask = {
+        ...input,
+        id: 'life-' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36).substring(4),
+        order: lifeTasks.length,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setLifeTasks((prev) => {
+        const next = [...prev, { ...newTask, order: prev.length }];
+        StorageService.saveLifeTasks(next);
+        return next;
+      });
+      scheduleAutoSync();
+      return newTask;
+    },
+    [lifeTasks.length, scheduleAutoSync]
+  );
+
+  const updateLifeTask = useCallback(
+    (id: string, updates: Partial<LifeTask>) => {
+      const nowIso = new Date().toISOString();
+      setLifeTasks((prev) => {
+        const next = prev.map((t) =>
+          t.id === id ? { ...t, ...updates, updatedAt: nowIso } : t
+        );
+        StorageService.saveLifeTasks(next);
+        return next;
+      });
+      scheduleAutoSync();
+    },
+    [scheduleAutoSync]
+  );
+
+  const deleteLifeTask = useCallback(
+    (id: string) => {
+      StorageService.recordDeletedId(id);
+      lifeLogs
+        .filter((l) => l.taskId === id)
+        .forEach((l) => StorageService.recordDeletedId(l.id));
+
+      setLifeTasks((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        StorageService.saveLifeTasks(next);
+        return next;
+      });
+      setLifeLogs((prev) => {
+        const next = prev.filter((l) => l.taskId !== id);
+        StorageService.saveLifeLogs(next);
+        return next;
+      });
+      scheduleAutoSync();
+    },
+    [lifeLogs, scheduleAutoSync]
+  );
+
+  const setLifeLogValue = useCallback(
+    (taskId: string, dateStr: string, value: number, note?: string) => {
+      const task = lifeTasks.find((t) => t.id === taskId);
+      if (!task) return;
+      const nowIso = new Date().toISOString();
+      const id = makeLifeLogId(taskId, dateStr);
+      const draft: LifeLogEntry = {
+        id,
+        taskId,
+        dateStr,
+        value,
+        completed: false,
+        note,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      draft.completed = isTaskCompleted(task, draft);
+
+      setLifeLogs((prev) => {
+        const existingIdx = prev.findIndex((l) => l.id === id);
+        let next: LifeLogEntry[];
+        if (existingIdx >= 0) {
+          next = prev.map((l, idx) =>
+            idx === existingIdx
+              ? { ...l, value, completed: draft.completed, note: note ?? l.note, updatedAt: nowIso }
+              : l
+          );
+        } else {
+          next = [draft, ...prev];
+        }
+        StorageService.saveLifeLogs(next);
+        return next;
+      });
+      scheduleAutoSync();
+    },
+    [lifeTasks, scheduleAutoSync]
+  );
+
   // Topic CRUD
   const addTopic = useCallback((name: string): Topic => {
     const trimmed = name.trim();
@@ -732,8 +852,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [problems, studySessions, dailyTargets]);
 
   const heatmapData = useMemo(() => {
-    return computeConsistencyHeatmap(problems, studySessions, dailyTargets, 52);
-  }, [problems, studySessions, dailyTargets]);
+    return computeConsistencyHeatmap(problems, studySessions, dailyTargets, 52, new Date(), lifeTasks, lifeLogs);
+  }, [problems, studySessions, dailyTargets, lifeTasks, lifeLogs]);
 
   const value = useMemo(
     () => ({
@@ -780,6 +900,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       completeQuestionAction,
       finishMockTestAction,
       deleteMockTestAction,
+      lifeTasks,
+      lifeLogs,
+      addLifeTask,
+      updateLifeTask,
+      deleteLifeTask,
+      setLifeLogValue,
       todayMetrics,
       heatmapData,
       syncConfig,
@@ -832,6 +958,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       completeQuestionAction,
       finishMockTestAction,
       deleteMockTestAction,
+      lifeTasks,
+      lifeLogs,
+      addLifeTask,
+      updateLifeTask,
+      deleteLifeTask,
+      setLifeLogValue,
       todayMetrics,
       heatmapData,
       syncConfig,

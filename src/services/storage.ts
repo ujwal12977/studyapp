@@ -5,9 +5,12 @@ import type {
   DailyTargetsConfig,
   StudySession,
   MockTest,
+  LifeTask,
+  LifeLogEntry,
 } from '../types';
 import { dbGetAll, dbSetAll, dbGetSingleton, dbSetSingleton } from './db';
 import { DEFAULT_DAILY_TARGETS } from './metricsService';
+import { DEFAULT_LIFE_TASKS } from './lifeTrackerService';
 
 const TOPICS_KEY = 'studyos_topics_v3';
 const PROBLEMS_KEY = 'studyos_problems_v3';
@@ -15,6 +18,8 @@ const SETTINGS_KEY = 'studyos_settings_v3';
 const TARGETS_KEY = 'studyos_targets_v3';
 const SESSIONS_KEY = 'studyos_sessions_v3';
 const MOCK_TESTS_KEY = 'studyos_mock_tests_v4';
+const LIFE_TASKS_KEY = 'studyos_life_tasks_v1';
+const LIFE_LOGS_KEY = 'studyos_life_logs_v1';
 const DELETED_IDS_KEY = 'studyos_deleted_ids_v4';
 const INITIALIZED_KEY = 'studyos_initialized_v4';
 
@@ -22,6 +27,7 @@ export const DEFAULT_TOPICS: Topic[] = [];
 export const DEFAULT_PROBLEMS: Problem[] = [];
 export const DEFAULT_SESSIONS: StudySession[] = [];
 export const DEFAULT_MOCK_TESTS: MockTest[] = [];
+export const DEFAULT_LIFE_LOGS: LifeLogEntry[] = [];
 
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: 'dark',
@@ -255,6 +261,59 @@ export const StorageService = {
     }
   },
 
+  getLifeTasks(): LifeTask[] {
+    try {
+      const deleted = new Set(this.getDeletedIds());
+      const raw = getItem(LIFE_TASKS_KEY);
+      if (!raw) {
+        return DEFAULT_LIFE_TASKS.filter((t) => !deleted.has(t.id));
+      }
+      const parsed: LifeTask[] = JSON.parse(raw);
+      return parsed
+        .filter((t) => !deleted.has(t.id))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    } catch {
+      const deleted = new Set(this.getDeletedIds());
+      return DEFAULT_LIFE_TASKS.filter((t) => !deleted.has(t.id));
+    }
+  },
+
+  saveLifeTasks(tasks: LifeTask[]): void {
+    try {
+      this.setInitialized();
+      const deleted = new Set(this.getDeletedIds());
+      const filtered = tasks.filter((t) => !deleted.has(t.id));
+      setItem(LIFE_TASKS_KEY, JSON.stringify(filtered));
+      dbSetAll('lifeTasks', filtered).catch(() => {});
+    } catch (err) {
+      console.error('Failed to save life tasks', err);
+    }
+  },
+
+  getLifeLogs(): LifeLogEntry[] {
+    try {
+      const raw = getItem(LIFE_LOGS_KEY);
+      if (!raw) return DEFAULT_LIFE_LOGS;
+      const parsed: LifeLogEntry[] = JSON.parse(raw);
+      const deleted = new Set(this.getDeletedIds());
+      return parsed.filter((l) => !deleted.has(l.id));
+    } catch {
+      return DEFAULT_LIFE_LOGS;
+    }
+  },
+
+  saveLifeLogs(logs: LifeLogEntry[]): void {
+    try {
+      this.setInitialized();
+      const deleted = new Set(this.getDeletedIds());
+      const filtered = logs.filter((l) => !deleted.has(l.id));
+      setItem(LIFE_LOGS_KEY, JSON.stringify(filtered));
+      dbSetAll('lifeLogs', filtered).catch(() => {});
+    } catch (err) {
+      console.error('Failed to save life logs', err);
+    }
+  },
+
   getSettings(): UserSettings {
     try {
       const raw = getItem(SETTINGS_KEY);
@@ -283,16 +342,20 @@ export const StorageService = {
     studySessions: StudySession[];
     dailyTargets: DailyTargetsConfig;
     mockTests: MockTest[];
+    lifeTasks: LifeTask[];
+    lifeLogs: LifeLogEntry[];
     settings: UserSettings;
   }> {
     ensureStorageCleanMigration();
     try {
-      const [idbTopics, idbProblems, idbSessions, idbTargets, idbMockTests, idbSettings] = await Promise.all([
+      const [idbTopics, idbProblems, idbSessions, idbTargets, idbMockTests, idbLifeTasks, idbLifeLogs, idbSettings] = await Promise.all([
         dbGetAll<Topic>('topics'),
         dbGetAll<Problem>('problems'),
         dbGetAll<StudySession>('studySessions'),
         dbGetSingleton<DailyTargetsConfig>('dailyTargets', 'config'),
         dbGetAll<MockTest>('mockTests'),
+        dbGetAll<LifeTask>('lifeTasks'),
+        dbGetAll<LifeLogEntry>('lifeLogs'),
         dbGetSingleton<UserSettings>('settings'),
       ]);
 
@@ -305,6 +368,11 @@ export const StorageService = {
       const studySessions = (idbSessions.length > 0 ? idbSessions : this.getStudySessions()).filter((s) => !deleted.has(s.id));
       const dailyTargets = idbTargets || this.getDailyTargets();
       const mockTests = (idbMockTests.length > 0 ? idbMockTests : this.getMockTests()).filter((m) => !deleted.has(m.id));
+      const hasSavedLifeTasks = getItem(LIFE_TASKS_KEY) !== null;
+      const lifeTasks = (idbLifeTasks.length > 0 ? idbLifeTasks : this.getLifeTasks())
+        .filter((t) => !deleted.has(t.id))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const lifeLogs = (idbLifeLogs.length > 0 ? idbLifeLogs : this.getLifeLogs()).filter((l) => !deleted.has(l.id));
       const settings = idbSettings || this.getSettings();
 
       // Mirror into localStorage / memory
@@ -313,9 +381,15 @@ export const StorageService = {
       this.saveStudySessions(studySessions);
       this.saveDailyTargets(dailyTargets);
       this.saveMockTests(mockTests);
+      if (idbLifeTasks.length > 0 || hasSavedLifeTasks) {
+        this.saveLifeTasks(lifeTasks);
+      }
+      if (idbLifeLogs.length > 0 || lifeLogs.length > 0) {
+        this.saveLifeLogs(lifeLogs);
+      }
       this.saveSettings(settings);
 
-      return { topics, problems, studySessions, dailyTargets, mockTests, settings };
+      return { topics, problems, studySessions, dailyTargets, mockTests, lifeTasks, lifeLogs, settings };
     } catch {
       return {
         topics: this.getTopics(),
@@ -323,6 +397,8 @@ export const StorageService = {
         studySessions: this.getStudySessions(),
         dailyTargets: this.getDailyTargets(),
         mockTests: this.getMockTests(),
+        lifeTasks: this.getLifeTasks(),
+        lifeLogs: this.getLifeLogs(),
         settings: this.getSettings(),
       };
     }
@@ -335,12 +411,16 @@ export const StorageService = {
     removeItem(TARGETS_KEY);
     removeItem(SESSIONS_KEY);
     removeItem(MOCK_TESTS_KEY);
+    removeItem(LIFE_TASKS_KEY);
+    removeItem(LIFE_LOGS_KEY);
     removeItem(DELETED_IDS_KEY);
     removeItem(INITIALIZED_KEY);
     dbSetAll('topics', []).catch(() => {});
     dbSetAll('problems', []).catch(() => {});
     dbSetAll('studySessions', []).catch(() => {});
     dbSetAll('mockTests', []).catch(() => {});
+    dbSetAll('lifeTasks', []).catch(() => {});
+    dbSetAll('lifeLogs', []).catch(() => {});
   },
 };
 
